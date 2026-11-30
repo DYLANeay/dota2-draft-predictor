@@ -185,14 +185,163 @@ What we read from it:
 To be honest, 54\% can look low. But a draft only explains a small part of a ranked game: the matchmaking already balances the teams, and player skill weighs more. That is the expected range for a model that only sees the heroes. For draft help, what matters is the order of the weights and the deltas per pick, not the global number.
 
 \section{Question Agent}
-How does the question agent work, what tools are available ect.
+The question agent (the "Oracle") is the chat box of the web page. The club types a question, the agent answers in plain text.
+
+\subsubsection*{How it works}
+\begin{itemize}
+    \item The page sends the question and the current draft (picks and bans of both teams) to \texttt{POST /api/ask}.
+    \item The Flask app renders two prompts: a system prompt with the rules and the tool list, and a user prompt with the question plus the draft as hero names.
+    \item A DeepSeek model runs a tool-calling loop (\texttt{llm-interaction} library, as in class): it calls tools, reads their results, and ends with \texttt{submit\_answer}. At most 20 tool calls, 60 seconds.
+    \item Each tool is a plain Python function with \texttt{@tool}; its docstring and type hints become the schema the model sees. The statistics live in a separate module, so the tools stay a few lines each.
+    \item The draft is given to the tools with \texttt{ToolContext[Draft]} (\texttt{context=[draft]}): the model never has to copy the picks into its tool calls, it only chooses the side.
+    \item A tool that gets a bad argument (unknown hero, unknown side) raises a \texttt{ValueError} with a hint ("call list\_heroes"); the loop sends the error back and the model fixes its call.
+    \item The answer is shown in the page. The API also returns the list of tool calls, useful for debugging.
+\end{itemize}
+
+\subsubsection*{Answering from the data, not from the LLM}
+The data is from 2020, so what the LLM knows about modern Dota 2 is wrong here. We force it to use the data:
+\begin{itemize}
+    \item The system prompt says that every statistic and every recommendation must come from a tool result, and forbids justifying a pick with roles or mechanics from its own knowledge.
+    \item The tools only read \texttt{hero\_stats.json} (built from the archive) and the trained model weights. Nothing else is available to the agent.
+    \item Every tool returns hero names, never ids, and rounded numbers (0.523), so the LLM can quote them directly.
+    \item The hero roster uses old internal names (Windrunner, Obsidian Destroyer, Treant, ...). \texttt{resolve\_hero} maps the names players write to the roster.
+\end{itemize}
+
+\subsubsection*{Tools exposed to the LLM}
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{p{2.6cm}p{6.2cm}p{4.6cm}}
+\toprule
+Tool & What it returns & Used for \\
+\midrule
+\texttt{resolve\_hero} & The roster entry for a hero name, tolerating old names and spelling. & Any question naming a hero. \\
+\texttt{list\_heroes} & Every hero name in the roster. & Checking that a hero exists. \\
+\texttt{hero\_stats} & Games, win rate, pick rate, average game length, win rate per side and as first pick, model impact, 3 best partners, 3 hardest counters. & "Tell me about Lina." \\
+\texttt{rank\_heroes} & All heroes sorted on win rate, pick rate, game length, impact or first-pick win rate (highest or lowest first). & "In ranked, what is the highest win rate hero?" \\
+\texttt{best\_partners} & Allies with the highest synergy with a hero. & "I have hero X, what goes well with it?" \\
+\texttt{counters} & Enemies a hero does worst against. & "What do I pick against their Drow Ranger?" \\
+\texttt{suggest\_picks} & Best next picks for one side, from the draft on the page (picks and bans). & "What should I draft now?", "I have last pick." \\
+\texttt{predict\_draft} & Model win probability of the draft on the page. & "Who is favoured with this draft?" \\
+\texttt{submit\_answer} & Ends the loop with the final answer. & Every question. \\
+\bottomrule
+\end{tabular}
+\caption{The tools of the question agent (\texttt{code/doracle/tools.py}).}
+\label{tab:tools}
+\end{table}
+
+\subsubsection*{Definitions used by the tools}
+All computations are in \texttt{code/doracle/stats.py}.
+\begin{itemize}
+    \item \textbf{Win rate}: wins / games of the hero. \textbf{Pick rate}: share of matches the hero is in.
+    \item \textbf{Synergy} of two allies: their win rate together minus what their own win rates predict, $0.5 + (w_a - 0.5) + (w_b - 0.5)$. Positive = better together than expected. A raw pair win rate would just rank two strong heroes first.
+    \item \textbf{Advantage} of hero $a$ against enemy $b$: $a$'s win rate against $b$ minus $0.5 + w_a - w_b$. Negative = $b$ counters $a$.
+    \item Both are averaged over all pairs to about 0 (checked), so they measure the pair, not the heroes.
+    \item Pairs seen in fewer than 1,000 games are ignored (win rate noise around $\pm$1.6 points at that size).
+    \item \textbf{Impact}: the change in model win probability when the hero joins an even draft, $\sigma(b + w_h) - \sigma(b)$, from the logistic regression weights.
+    \item \textbf{Pick score} (\texttt{suggest\_picks}): model win probability with the hero added, plus its synergy with each ally, plus its advantage against each enemy, plus its side bonus (win rate on the team's side minus overall win rate). The model knows how strong each hero is alone; the pair and side stats add what it does not see.
+    \item For "what to draft now", the agent uses the draft from the page. If the user does not say their side, it assumes the side with fewer picks and says so. For last pick, all enemies are known, so the counter terms matter most.
+\end{itemize}
 
 \section{Research Questions}
-Here you answer the research questions. Remember to include solid reasoning (including any ML/statistical work you have done) for why your answer is correct, as many of the research questions are of an open nature (remember: figures are nice).
+All numbers come from the 2,163,221 included matches (\texttt{code/scripts/research\_questions.py} prints them). Pair questions use pairs with at least 1,000 games.
+
+\subsection*{1. What games did we exclude/include?}
+\begin{itemize}
+    \item See the Data section and Table~\ref{tab:exclusions}: 2,163,221 of 2,338,043 matches kept.
+    \item Excluded: 174,810 matches with a leaver (a 4 versus 5 says nothing about the draft), 8 without 10 human players, 4 with an invalid draft.
+    \item Kept: every game mode, every duration. The archive is ranked only.
+\end{itemize}
+
+\subsection*{2. What hero is the most picked?}
+\begin{itemize}
+    \item \textbf{Axe}: 534,311 games, in 24.7\% of all matches.
+    \item Then Windranger (23.4\%), Juggernaut (22.7\%), Invoker (21.5\%), Ogre Magi (20.0\%).
+    \item Least picked: Lycan, 20,744 games (1.0\%).
+\end{itemize}
+
+\subsection*{3. What hero has the highest win rate?}
+\begin{itemize}
+    \item \textbf{Broodmother}: 54.7\% over 56,147 games.
+    \item Close behind: Drow Ranger 54.5\% (290,354 games, much more played), Underlord 53.9\%, Clinkz 53.6\%, Bloodseeker 53.2\%.
+    \item Lowest: Doom 47.0\%, Grimstroke 47.3\%, Gyrocopter 47.4\%.
+    \item With 50,000+ games per hero, the error on a win rate is under $\pm$0.5 points, so the ranking is solid.
+\end{itemize}
+
+\subsection*{4. Is there an advantage to playing Dire or Radiant?}
+\begin{itemize}
+    \item \textbf{Radiant}: it wins 50.9\% of matches (95\% interval $\pm$0.1 points). Small, but real.
+    \item The side matters much more for some heroes. Many carries win 7 to 10 points more on Radiant: Phantom Lancer (53.0\% vs 43.3\%), Troll Warlord, Ursa, Luna.
+    \item \textbf{Spectre is an extreme case}: 14.3\% on Radiant, 85.2\% on Dire, over 332,647 games. Overall it is at 50.0\%, so it hides in every global ranking.
+    \item Our model gives each hero one weight whatever the side, so it cannot see this (Spectre's impact is about 0). The \texttt{suggest\_picks} tool adds a side bonus for that reason: on Dire, Spectre is its first suggestion.
+\end{itemize}
+
+\subsection*{5. What hero has the highest impact on the game?}
+\begin{itemize}
+    \item Our definition: impact = how much the hero changes the model's win probability when it joins an even draft (from the logistic regression weight).
+    \item \textbf{Broodmother}: +4.4 points per game. Then Drow Ranger and Underlord (+3.7), Clinkz (+3.3), Bloodseeker (+3.2).
+    \item Most negative: Ursa ($-2.6$), Doom and Grimstroke ($-2.5$).
+    \item If impact also counts how often the hero is played (impact $\times$ pick rate), \textbf{Drow Ranger} wins: +3.7 points in 13.4\% of all matches, against 2.6\% for Broodmother.
+\end{itemize}
+
+\subsection*{6. What hero has the longest games?}
+\begin{itemize}
+    \item \textbf{Tinker}: 33.5 minutes on average (all games average 32.3).
+    \item Then Zeus (33.2), Spectre (33.1), Ancient Apparition (33.0), Sniper (32.9): late game and long range heroes.
+\end{itemize}
+
+\subsection*{7. What hero has the shortest games?}
+\begin{itemize}
+    \item \textbf{Broodmother}: 29.1 minutes on average.
+    \item Then Meepo (30.0), Lycan (30.3), Chen (30.4), Huskar (30.5): early pressure heroes that end games, or lose them, fast.
+\end{itemize}
+
+\subsection*{8. What pair of heroes are the best together?}
+\begin{itemize}
+    \item \textbf{Gyrocopter + Alchemist}: 69.9\% win rate over 1,151 games, 21.7 points above what the two heroes predict. Best both by win rate and by synergy.
+    \item Next by synergy: Gyrocopter + Io (+17.4, 4,973 games), Drow Ranger + Medusa (+15.6), Bane + Techies (+15.3), Tinker + Bounty Hunter (+15.1).
+    \item Best with a big sample: Drow Ranger + Vengeful Spirit, 66.8\% over 34,333 games (+10.5).
+    \item Worst together: Tinker + Arc Warden ($-23.5$, 28.0\%), Meepo + Magnus, Juggernaut + Lifestealer.
+    \item Synergy varies much more than counters (spread $\pm$4.4 points vs $\pm$1.6): who you pick with matters more than who you pick against.
+\end{itemize}
+
+\subsection*{9. What hero is hardest countered by another hero?}
+\begin{itemize}
+    \item \textbf{Vengeful Spirit, countered by Rubick}: Vengeful Spirit wins only 35.0\% of 13,733 games against Rubick, 17.6 points below expectation. Lowest both in advantage and in raw win rate.
+    \item Next: Clinkz by Meepo, Huskar by Ancient Apparition (both about $-10.8$), Magnus by Faceless Void ($-10.3$ over 29,197 games), Broodmother by Kunkka ($-10.0$).
+\end{itemize}
+
+\subsection*{10. What hero is the best if it is not countered by its top 5 counters?}
+\begin{itemize}
+    \item Method: take the hero's 5 hardest counters (Question 9 definition), remove the games against them, and recompute its win rate.
+    \item \textbf{Broodmother}: 56.6\% without Kunkka, Earthshaker, Magnus, Spectre and Monkey King on the other side.
+    \item Very close: Drow Ranger 56.3\% (over 222,741 games, without Rubick, Lycan, Phantom Lancer, Spectre, Broodmother), Underlord 55.7\%.
+    \item Biggest gain from avoiding its counters: Vengeful Spirit, from 51.7\% to 55.3\% (+3.6): it is the "if not countered it will win" hero.
+    \item Limit: we only have pair counts, so a game with two of the counters is removed twice. This is a small approximation; an exact answer needs one pass over \texttt{matches.csv}.
+\end{itemize}
+
+\subsection*{11. Two heroes a team can safely first pick}
+\begin{itemize}
+    \item A first pick is shown to the enemy early, so it is safe if the enemy cannot punish it. Our measure: the hero's win rate against its own 5 hardest counters (the worst case), plus its win rate when picked first.
+    \item \textbf{Bloodseeker}: still 50.4\% against its 5 hardest counters, 53.2\% overall, 53.3\% as a team's first pick (10,610 games).
+    \item \textbf{Treant Protector}: 49.8\% against its 5 hardest counters, 51.6\% as first pick over 70,277 games, the most first-picked of the safe heroes.
+    \item Visage is second on the worst-case measure (49.9\%) but loses as a first pick (49.5\%), so we keep Treant Protector.
+    \item Not safe: Spectre is often first picked (36,906 games) but loses 86\% of its Radiant games. Drow Ranger has the best first-pick win rate (54.4\%) but Rubick counters it ($-7.1$ points over 28,578 games), and Rubick is the fourth most picked first hero.
+    \item The data counts each team's first pick, not only the very first pick of the draft.
+\end{itemize}
+
+\subsection*{12. How can Molde Dotaklubb use the web page to improve?}
+\begin{itemize}
+    \item See Section~\ref{sec:club}.
+    \item In the draft: ask the Oracle "what should I pick now?" with the draft on screen, or "I have last pick". It suggests heroes that fit the allies, beat the enemies and suit the side.
+    \item Before the draft: look up synergies and counters of the club's favourite heroes, and their side (never Spectre on Radiant).
+    \item After a game: check the drafted heroes with \texttt{hero\_stats} and the win probability of the final draft.
+\end{itemize}
 
 
 
 \section{How can Molde Dotaklubb use the webpage to improve?}
+\label{sec:club}
 Document brifly how the functional features that are implemented in the web interface can help Molde Dotaklubb.\\
 The majority of this section should be in the presentation.
 
