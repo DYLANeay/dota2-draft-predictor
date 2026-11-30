@@ -26,7 +26,7 @@ from doracle.heroes import get_heroes, get_heroes_by_id
 # The ML model files
 from doracle.model import HeroStats
 from doracle.predictor import WEIGHTS_PATH, WinPredictor
-from doracle.tools import TOOLS
+from doracle.tools import TOOLS, Draft
 
 package_directory = os.path.dirname(os.path.abspath(__file__))
 project_directory = os.path.dirname(package_directory)
@@ -90,6 +90,8 @@ def ask():
         key: payload.get(key, [])
         for key in ("radiant", "dire", "radiant_bans", "dire_bans")
     }
+    # The draft goes to the prompt as hero names and to the tools as ToolContext.
+    draft = Draft.from_payload(payload)
 
     try:
         # One client per request: it is used once and thrown away, so there is
@@ -113,8 +115,9 @@ def ask():
                 # then runs the tool-calling loop.
                 llm.agent_loop_template(
                     prompt_name="chat",
-                    variables={"question": question},
+                    variables={"question": question, "draft": draft.names()},
                     tools=TOOLS,
+                    context=[draft],
                     max_tool_calls=max_tool_calls,
                     on_tool_call=on_tool_call,
                 ),

@@ -1,1 +1,9 @@
 {{ question }}
+{% if draft and (draft.radiant or draft.dire or draft.radiant_bans or draft.dire_bans) %}
+
+Current draft on the web page:
+- Radiant picks: {{ draft.radiant | join(", ") or "none" }}
+- Dire picks: {{ draft.dire | join(", ") or "none" }}
+- Radiant bans: {{ draft.radiant_bans | join(", ") or "none" }}
+- Dire bans: {{ draft.dire_bans | join(", ") or "none" }}
+{% endif %}
