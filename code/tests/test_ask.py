@@ -7,6 +7,7 @@ from llm_interaction import AgentResult, LLMInteraction
 
 import doracle.app as app_module
 from doracle.app import app
+from doracle.tools import Draft
 
 
 @pytest.fixture()
@@ -50,7 +51,40 @@ def test_question_reaches_the_prompt(client, stub):
 
     assert response.status_code == 200
     assert stub["prompt_name"] == "chat"
-    assert stub["variables"] == {"question": "Should we ban Lina?"}
+    assert stub["variables"]["question"] == "Should we ban Lina?"
+
+
+def test_draft_reaches_the_prompt_as_hero_names(client, stub):
+    ask(client, question="What should I pick?", radiant=[25, 9999], dire=[2], dire_bans=[1])
+
+    assert stub["variables"]["draft"] == {
+        "radiant": ["Lina"],
+        "dire": ["Axe"],
+        "radiant_bans": [],
+        "dire_bans": ["Antimage"],
+    }
+
+
+def test_draft_reaches_the_tools_as_context(client, stub):
+    ask(client, question="What should I pick?", radiant=[25], dire=[2])
+
+    assert stub["agent_loop"]["context"] == [Draft(radiant=[25], dire=[2])]
+
+
+def test_user_prompt_lists_the_draft():
+    llm = LLMInteraction(
+        prompt_dir=app_module.prompts_directory,
+        backend="deepseek",
+        api_key="dummy-key",
+        model="deepseek-chat",
+    )
+    draft = {"radiant": ["Lina"], "dire": [], "radiant_bans": [], "dire_bans": ["Axe"]}
+
+    prompt = llm.render("chat_user.jinja", {"question": "pick?", "draft": draft})
+
+    assert "Radiant picks: Lina" in prompt
+    assert "Dire picks: none" in prompt
+    assert "Dire bans: Axe" in prompt
 
 
 def test_agent_loop_gets_tools_and_budget(client, stub):
@@ -61,6 +95,11 @@ def test_agent_loop_gets_tools_and_budget(client, stub):
         "resolve_hero",
         "list_heroes",
         "hero_stats",
+        "rank_heroes",
+        "best_partners",
+        "counters",
+        "suggest_picks",
+        "predict_draft",
         "submit_answer",
     ]
     assert agent_loop["max_tool_calls"] == 20
