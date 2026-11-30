@@ -46,7 +46,7 @@ The main challenges:
 \begin{itemize}
     \item The data is from 2020, so it does not match modern Dota 2. The agent must answer from our stats and never from LLM knowledge.
     \item Some matches are abandoned (a 4 versus 5). We drop them so the prediction reflects the draft, not a missing player.
-    \item We keep the solution simple: logistic regression first, then a small 2-layer MLP.
+    \item We keep the solution simple: a logistic regression, trained from scratch.
 \end{itemize}
 
 \section{Method}
@@ -58,7 +58,7 @@ The training data is a big archive of ranked Dota 2 matches. This part explains 
 
 \subsubsection*{Source}
 \begin{itemize}
-    \item 2,338,043 ranked matches (lobby type 7 only), played between September and October 2020.
+    \item 2,338,043 ranked matches, played between September and October 2020. Every match we sampled had lobby type 7.
     \item One JSON file per match, all packed in a single 7.6 GB zip (about 29 GB uncompressed).
     \item Each file uses the Steam Web API \texttt{GetMatchDetails} format, with everything under one root key \texttt{result}.
 \end{itemize}
@@ -95,7 +95,7 @@ Things we decided to keep:
     \item All game modes: All Pick (88.5\%), Random Draft (11.5\%), and 88 Captain's Mode matches.
     \item All game durations.
     \item League games, if we had found any (there were none in this archive).
-    \item The archive is ranked only, so nothing to filter on the lobby side.
+    \item The archive is ranked only (every match we sampled had lobby type 7), so the pipeline does not filter on the lobby.
 \end{itemize}
 
 \subsubsection*{Processing and outputs}
@@ -120,15 +120,69 @@ Small thing we noticed: Radiant won 50.9\% of the included matches, so the Radia
 
 
 \subsection{Model}
+This part covers the model itself: the features it sees, how we trained it, and the small tricks that keep it simple.
+
+\subsubsection*{Features}
 \begin{itemize}
-    \item How did you train your model(s)? 
-    \item  What were the hyperparameters?
-    \item  What did you optimize?
-    \item  Include anything "out of the ordinary" you did to make the magic happen.
+    \item Each draft becomes a vector of 137 slots, one per hero id in the roster.
+    \item Only 119 slots are ever used: the data covers 119 heroes and the highest id seen is 129. The unused slots stay at 0, so their weights stay at 0.
+    \item A slot holds $+1$ if the hero plays for Radiant, $-1$ for Dire, and $0$ if the hero is not in the match.
+    \item No feature engineering beyond that. No synergy pairs, no counters: the model only sees who plays, and on which side.
 \end{itemize}
 
+\subsubsection*{Training}
+We use logistic regression, written by hand in numpy.
+\begin{itemize}
+    \item The outcome is a yes/no (does Radiant win), which is exactly what logistic regression models.
+    \item The algorithm is on the class list.
+    \item Each weight reads as a hero strength, which is what the club actually wants to see.
+\end{itemize}
+
+We optimize the average log-loss (how surprised the model is by the real outcome), with mini-batch gradient descent. The weights start at zero and the training set is reshuffled at each epoch.
+
+The hyperparameters:
+\begin{itemize}
+    \item Seed: 42.
+    \item Learning rate: 0.05.
+    \item Epochs: 5.
+    \item Batch size: 1024.
+    \item Split 80/10/10: 1,730,576 train, 216,322 val, 216,323 test.
+    \item The test set is evaluated once, at the very end.
+\end{itemize}
+
+\subsubsection*{Keeping it simple}
+One thing we did out of the ordinary: the final weights are saved as JSON (137 weights plus one bias, 3.4 KB) in \texttt{code/doracle/data/model\_weights.json}, so the web app predicts in pure Python, one sum plus a sigmoid, without numpy. The training script is \texttt{code/training/train.py}.
+
+Each weight reads as the strength of a hero compared to the average hero (positive = above average), and the bias as a small Radiant advantage: a balanced draft gets 50.7\%.
+
 \subsection{Results}
-How well did you model perform on the train/dev/test sets? Are you model memory efficient/fast?
+Table~\ref{tab:results} shows how the model performs on the three splits. The baseline is the naive predictor that always picks Radiant. Confident looks at the top 10\% of drafts where the model is most sure of itself.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lrrrr}
+\toprule
+Set & Accuracy & Baseline & Confident (top 10\%) & Log-loss \\
+\midrule
+Train & 54.2\% & 50.9\% & 57.7\% & 0.6892 \\
+Val & 54.1\% & 50.8\% & 57.1\% & 0.6895 \\
+Test & 54.2\% & 51.0\% & 57.0\% & 0.6894 \\
+\bottomrule
+\end{tabular}
+\caption{Model performance on the train, val and test sets.}
+\label{tab:results}
+\end{table}
+
+What we read from it:
+\begin{itemize}
+    \item +3.2 points over the baseline on the test set.
+    \item Train, val and test are nearly identical: no overfitting. Expected, with only 120 learned values (119 hero weights and a bias) for 1.7 million matches.
+    \item The log-loss starts at 0.693 (a model that knows nothing, $p = 0.5$ everywhere) and ends at 0.689. The gain in probabilities is modest; accuracy is the number that talks.
+    \item When the model is confident (top 10\% of drafts), it is right 57\% of the time. Its confidence means something.
+    \item Speed and memory: training runs in seconds on 1.7 million matches, a prediction in the app is one sum plus a sigmoid in pure Python, and the whole model fits in 3.4 KB of JSON.
+\end{itemize}
+
+To be honest, 54\% can look low. But a draft only explains a small part of a ranked game: the matchmaking already balances the teams, and player skill weighs more. That is the expected range for a model that only sees the heroes. For draft help, what matters is the order of the weights and the deltas per pick, not the global number.
 
 \section{Question Agent}
 How does the question agent work, what tools are available ect.
