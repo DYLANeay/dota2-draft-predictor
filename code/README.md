@@ -83,7 +83,7 @@ Stop the server with `Ctrl+C`.
 | `504` / "the Oracle timed out" | The model did not answer within `LLM_TIMEOUT_S` (default 60s). Try again, or raise the value in `.env`. |
 | `Address already in use` | Something else is on port 5000. Use the `flask ... --port 5001` form above. |
 | `502` | The provider rejected the call — usually a wrong or exhausted key. |
-| Hero images are broken | You are offline; the portraits are local but the page also loads Bootstrap from a CDN. |
+| Hero images are broken | Check that `doracle/static/img/avatar-sb/` is there: the page loads nothing from the internet. |
 
 ## Asking the Oracle
 

@@ -1,108 +1,398 @@
-.hero-name {
-    font-size: 60%;
+/* Dota Oracle: one light theme, system font, no CSS framework. */
+
+:root {
+    --text: #1f2328;
+    --muted: #6e7781;
+    --line: #d8dee4;
+    --soft: #f6f8fa;
+    --accent: #2f6feb;
+    --radiant: #2e7d32;
+    --dire: #c62828;
 }
 
-.hero-box {
-    display: inline-block;
-    margin-bottom: 0.25rem;
-    vertical-align:top;
+* {
+    box-sizing: border-box;
 }
 
-.hero-select {
-    display: none;
-    align-items: center;
-    z-index: 1;
-    color: white;
+body {
+    margin: 0;
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--text);
+    background: #fff;
 }
 
-
-.hero-pool {
-    cursor: pointer;
+.hidden {
+    display: none !important;
 }
 
-.hero-select-left {
+.hint {
+    margin: 8px 0;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+/* Top bar */
+
+.topbar {
     display: flex;
-    justify-content: center;
-    align-items: center;
-    background-color: rgba(5, 146, 5, 0.8);
-    height: 100%;
-    flex:1;
-    cursor: pointer;
-    color: white;    
-    font-size: 75%;
+    align-items: baseline;
+    gap: 24px;
+    padding: 12px 24px;
+    border-bottom: 1px solid var(--line);
 }
 
-.hero-select-left:hover {
-    background-color: rgba(0, 124, 0, 0.8);
-}
-
-.hero-select-left:hover:active {
-    background-color: rgba(1, 95, 1, 0.8);
-}
-
-.hero-select-right {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    background-color: rgba(146, 26, 5, 0.8);
-    height: 100%;
-    flex:1;
-    cursor: pointer;
-    color: white;  
-    font-size: 75%;  
-}
-
-.hero-select-right:hover {
-    background-color: rgba(124, 19, 0, 0.8);
-}
-
-.hero-select-right:hover:active {
-    background-color: rgba(104, 16, 0, 0.8);
-}
-
-a:hover, a:visited, a:link, a:active
-{
+.brand {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text);
     text-decoration: none;
 }
 
-.wrapper {
-    display: grid;
-} 
+.topbar nav a {
+    margin-right: 16px;
+    color: var(--muted);
+    text-decoration: none;
+}
 
-.hero-select, .hero-image {
-    grid-area: 1 / 1;
-} 
+.topbar nav a:hover,
+.topbar nav a.current {
+    color: var(--text);
+}
 
-.hero-box:hover .hero-select{
+main {
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 16px 24px;
+}
+
+/* Draft: one line per team, 5 picks then 7 bans */
+
+.draft {
     display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 16px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--line);
 }
 
-
-.noselect {
-    -webkit-touch-callout: none; /* iOS Safari */
-      -webkit-user-select: none; /* Safari */
-       -khtml-user-select: none; /* Konqueror HTML */
-         -moz-user-select: none; /* Old versions of Firefox */
-          -ms-user-select: none; /* Internet Explorer/Edge */
-              user-select: none; /* Non-prefixed version, currently
-                                    supported by Chrome, Edge, Opera and Firefox */
-}
-textarea {
-    width: 100%;
-    height: 100%;
-    -webkit-box-sizing: border-box; /* Safari/Chrome, other WebKit */
-    -moz-box-sizing: border-box;    /* Firefox, other Gecko */
-    box-sizing: border-box;         /* Opera/IE 8+ */
-    font-size: 10pt;
+.team {
+    display: flex;
+    align-items: center;
+    gap: 16px;
 }
 
-.hero-image{
+.team-name {
+    width: 64px;
+    font-weight: 600;
+}
+
+.radiant .team-name {
+    color: var(--radiant);
+}
+
+.dire .team-name {
+    color: var(--dire);
+}
+
+.slots {
+    display: flex;
+    gap: 4px;
+}
+
+.bans-label {
+    margin-left: 8px;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.slot {
+    width: 59px;
+    height: 33px;
+    overflow: hidden;
+    border: 1px dashed var(--line);
+    border-radius: 4px;
+    background: var(--soft);
+}
+
+.slot.ban {
+    width: 44px;
+    height: 25px;
+}
+
+.slot.filled {
+    border: none;
     cursor: pointer;
 }
 
+.slot img {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
 
-/* Ban slots sit below the picks and read as "banned". */
-.hero-pool-ban-radiant,
-.hero-pool-ban-dire {
-    filter: grayscale(35%);
+.slot.ban img {
+    filter: grayscale(100%);
+    opacity: 0.7;
+}
+
+/* Win prediction bar under the draft */
+
+.prediction {
+    min-height: 25px;
+}
+
+#predictionBar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.pct {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+#radiantPct {
+    color: var(--radiant);
+}
+
+#direPct {
+    color: var(--dire);
+}
+
+.bar {
+    width: 320px;
+    height: 8px;
+    overflow: hidden;
+    background: var(--dire);
+    border-radius: 4px;
+}
+
+#radiantBar {
+    height: 100%;
+    background: var(--radiant);
+    transition: width 0.3s;
+}
+
+/* Two columns: hero pool on the left, Oracle on the right */
+
+.layout {
+    display: grid;
+    grid-template-columns: 1fr 360px;
+    gap: 24px;
+    align-items: start;
+}
+
+@media (max-width: 900px) {
+    .layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Buttons */
+
+.target,
+.button {
+    padding: 4px 10px;
+    font: inherit;
+    color: var(--text);
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.target:hover,
+.button:hover {
+    background: var(--soft);
+}
+
+.target.active,
+.button.primary {
+    color: #fff;
+    background: var(--accent);
+    border-color: var(--accent);
+}
+
+.targets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.targets .hint {
+    margin: 0;
+}
+
+/* Search bar and hero grid */
+
+.search,
+textarea {
+    width: 100%;
+    padding: 8px 10px;
+    font: inherit;
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+}
+
+.search:focus,
+textarea:focus {
+    border-color: var(--accent);
+    outline: none;
+}
+
+.search {
+    margin-bottom: 8px;
+}
+
+.hero-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+    gap: 4px;
+}
+
+.hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    padding: 3px;
+    font: inherit;
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.hero:hover {
+    background: var(--soft);
+    border-color: var(--line);
+}
+
+.hero img {
+    border-radius: 3px;
+}
+
+.hero span {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 11px;
+    line-height: 1.2;
+    color: var(--text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Already picked or banned */
+.hero.used {
+    opacity: 0.25;
+    cursor: default;
+}
+
+.hero.used:hover {
+    background: none;
+    border-color: transparent;
+}
+
+/* Oracle column */
+
+aside {
+    position: sticky;
+    top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+textarea {
+    resize: vertical;
+}
+
+textarea[readonly] {
+    background: var(--soft);
+    white-space: pre-wrap;
+}
+
+.oracle h2 {
+    margin: 0;
+    font-size: 16px;
+}
+
+.oracle .hint {
+    margin: 0;
+}
+
+.ask-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+/* Example questions, one click asks them */
+.examples {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.example {
+    padding: 3px 9px;
+    font: inherit;
+    font-size: 12px;
+    color: var(--muted);
+    text-align: left;
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    cursor: pointer;
+}
+
+.example:hover {
+    color: var(--text);
+    border-color: var(--muted);
+}
+
+/* Answers, newest first */
+#answers {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 55vh;
+    overflow-y: auto;
+}
+
+.answer {
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 6px;
+}
+
+.answer .question {
+    margin-bottom: 6px;
+    font-weight: 600;
+}
+
+.answer .body {
+    white-space: pre-wrap;
+}
+
+.answer .thinking {
+    font-style: italic;
+    color: var(--muted);
+}
+
+.answer .error {
+    color: var(--dire);
 }

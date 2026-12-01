@@ -1,19 +1,27 @@
 // Ask the Oracle one question. There is no follow-up: every Send is independent.
+// Each question and its answer are shown as a card, newest first.
 
 $(document).ready(function () {
     const askButton = $("#askBtn");
     const questionInput = $("#questionInput");
-    const output = $("#outputOracle");
+    const answers = $("#answers");
 
     function ask() {
         const question = questionInput.val().trim();
         if (!question) {
-            output.val("Type a question first.");
+            questionInput.focus();
             return;
         }
 
-        askButton.prop("disabled", true).text("Oracle is thinking...");
-        output.val("");
+        // .text() everywhere: the answer is shown as plain text, never as HTML.
+        const card = $('<div class="answer"></div>');
+        $('<div class="question"></div>').text(question).appendTo(card);
+        const body = $('<div class="body thinking"></div>').text("The Oracle is thinking...");
+        body.appendTo(card);
+        answers.prepend(card);
+
+        askButton.prop("disabled", true);
+        questionInput.val("");
 
         $.ajax({
             type: "POST",
@@ -29,15 +37,14 @@ $(document).ready(function () {
             dataType: "json"
         })
             .done(function (data) {
-                output.val(data.answer);
-                questionInput.val("");
+                body.removeClass("thinking").text(data.answer);
             })
             .fail(function (xhr) {
-                const body = xhr.responseJSON || {};
-                output.val("Error: " + (body.error || xhr.statusText));
+                const error = (xhr.responseJSON || {}).error || xhr.statusText;
+                body.removeClass("thinking").addClass("error").text("Error: " + error);
             })
             .always(function () {
-                askButton.prop("disabled", false).text("Send");
+                askButton.prop("disabled", false);
             });
     }
 
@@ -48,5 +55,11 @@ $(document).ready(function () {
         if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
             ask();
         }
+    });
+
+    // Example questions: one click asks them.
+    $(".example").click(function () {
+        questionInput.val($(this).text().trim());
+        ask();
     });
 });

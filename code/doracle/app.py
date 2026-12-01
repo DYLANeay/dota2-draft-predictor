@@ -21,7 +21,7 @@ from flask import (
 )
 from llm_interaction import LLMInteraction
 
-from doracle.heroes import get_heroes, get_heroes_by_id
+from doracle.heroes import get_heroes, get_heroes_by_id, search_keys
 
 # The ML model files
 from doracle.model import HeroStats
@@ -64,12 +64,18 @@ llm_timeout_s = float(os.getenv("LLM_TIMEOUT_S", "60"))
 
 @app.route("/")
 def index():
-    return render_template("index.html", heroes=get_heroes())
+    return render_template("index.html", heroes=hero_pool())
 
 
 @app.route("/explore")
 def explore():
-    return render_template("explore.html", heroes=get_heroes())
+    return render_template("explore.html", heroes=hero_pool())
+
+
+def hero_pool():
+    """Heroes sorted by name, each with the names the search bar matches."""
+    heroes = sorted(get_heroes(), key=lambda hero: hero["name"])
+    return [{**hero, "search": search_keys(hero)} for hero in heroes]
 
 
 # ----------------------------------------------------------------------------#
