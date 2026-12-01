@@ -62,6 +62,16 @@ def get_heroes_by_name() -> dict[str, dict]:
     return by_name
 
 
+def search_keys(hero: dict) -> str:
+    """Every name a player may type for this hero, as one lookup string.
+
+    Used by the hero search bar: "windranger" finds the roster's "Windrunner".
+    """
+    names = [hero["name"], hero["api_name"]]
+    names += [alias for alias, api_name in _ALIAS_NAMES.items() if api_name == hero["api_name"]]
+    return " ".join(_name_key(name) for name in names)
+
+
 def find_hero(name: str) -> dict | None:
     """Find a hero by name, tolerating casing, spacing and older names."""
     by_name = get_heroes_by_name()

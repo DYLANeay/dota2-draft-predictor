@@ -6,184 +6,113 @@ const draft = {
     dire_bans: [],
 };
 
-const MAX_PICKS = 5;
-const MAX_BANS = 7;
+const LIMITS = { radiant: 5, dire: 5, radiant_bans: 7, dire_bans: 7 };
+
+// The pool a clicked hero goes to: one of the draft keys above.
+let target = "radiant";
+
+// Counts prediction requests, so a slow old answer never overwrites a newer one.
+let prediction_request = 0;
 
 $(document).ready(function () {
+    // Choose where the next hero goes.
+    $(".target").click(function () {
+        target = $(this).data("target");
+        $(".target").removeClass("active");
+        $(this).addClass("active");
+        $("#heroSearch").focus();
+    });
 
-    /*
-    ======================================
-    PICK / BAN EVENTS
-    ======================================
-    */
-
-    // Click a hero and pick it, or shift-click it to ban it.
-    $(".hero-select-left").click(function (event) {
-        select_hero("radiant", $(this).data("heroid"), event.shiftKey);
-    })
-
-    $(".hero-select-right").click(function (event) {
-        select_hero("dire", $(this).data("heroid"), event.shiftKey);
-    })
+    // Click a hero (or press Enter in the search bar) to add it.
+    $(".hero").click(function () {
+        add_hero($(this).data("heroid"));
+    });
 
     // Click a filled slot to clear it again.
-    $(".hero-pool-radiant").click(function () {
-        remove_hero(draft.radiant, $(this).data("heroid"));
-    })
-
-    $(".hero-pool-dire").click(function () {
-        remove_hero(draft.dire, $(this).data("heroid"));
-    })
-
-    $(".hero-pool-ban-radiant").click(function () {
-        remove_hero(draft.radiant_bans, $(this).data("heroid"));
-    })
-
-    $(".hero-pool-ban-dire").click(function () {
-        remove_hero(draft.dire_bans, $(this).data("heroid"));
-    })
-
-    /*
-    ======================================
-    BUTTON EVENTS
-    ======================================
-    */
-
-    let output_box = $("#outputOracle")
-
-    $("#suggestBtn1").click(function () {
-        $.ajax({
-            type: "POST",
-            url: "/suggest1",
-            contentType: "application/json; charset=utf-8",
-            data: JSON.stringify({
-                "radiant": draft.radiant,
-                "dire": draft.dire
-            }),
-            dataType: "json",
-            success: function (data) {
-                let pretty_data = JSON.stringify(data, undefined, 4)
-                output_box.val(pretty_data)
-                setHeight(output_box)
-
-            }
-        });
-    })
-
-    $("#suggestBtn2").click(function () {
-        $.ajax({
-            type: "POST",
-            url: "/suggest2",
-            contentType: "application/json; charset=utf-8",
-            data: JSON.stringify({
-                "radiant": draft.radiant,
-                "dire": draft.dire
-            }),
-            dataType: "json",
-            success: function (data) {
-                let pretty_data = JSON.stringify(data, undefined, 4)
-                output_box.val(pretty_data)
-                setHeight(output_box)
-
-            }
-        });
-    })
-
-
-    $("#suggestBtn3").click(function () {
-        $.ajax({
-            type: "POST",
-            url: "/suggest3",
-            contentType: "application/json; charset=utf-8",
-            data: JSON.stringify({
-                "radiant": draft.radiant,
-                "dire": draft.dire
-            }),
-            dataType: "json",
-            success: function (data) {
-                let pretty_data = JSON.stringify(data, undefined, 4)
-                output_box.val(pretty_data)
-                setHeight(output_box)
-
-            }
-        });
-    })
-
-
+    $(".slot").click(function () {
+        const hero_id = $(this).data("heroid");
+        if (hero_id !== undefined) {
+            remove_hero(draft[$(this).data("pool")], hero_id);
+        }
+    });
 });
 
-function select_hero(side, hero_id, ban) {
-    if (hero_id === -1 || hero_id === undefined) {
-        return;
-    }
-
-    if (ban) {
-        add_to_pool(draft[side + "_bans"], hero_id, MAX_BANS);
-    } else {
-        add_to_pool(draft[side], hero_id, MAX_PICKS);
-    }
-
-    sync_images();
+function percent(probability) {
+    return (100 * probability).toFixed(1) + "%";
 }
 
-function remove_hero(pool, hero_id) {
-    if (hero_id === -1 || hero_id === undefined) {
+// Win prediction of the trained model (/suggest1), shown as a Radiant/Dire bar.
+function predict() {
+    const request = ++prediction_request;
+
+    if (draft.radiant.length + draft.dire.length === 0) {
+        $("#predictionBar").addClass("hidden");
+        $("#predictionHint").removeClass("hidden");
         return;
     }
 
-    remove_from_pool(pool, hero_id);
-    sync_images();
+    $.ajax({
+        type: "POST",
+        url: "/suggest1",
+        contentType: "application/json; charset=utf-8",
+        data: JSON.stringify({ radiant: draft.radiant, dire: draft.dire }),
+        dataType: "json",
+    }).done(function (data) {
+        if (request !== prediction_request) {
+            return;
+        }
+        const radiant = data.radiant_win_probability;
+        $("#radiantPct").text("Radiant " + percent(radiant));
+        $("#direPct").text(percent(1 - radiant) + " Dire");
+        $("#radiantBar").css("width", (100 * radiant) + "%");
+        $("#predictionHint").addClass("hidden");
+        $("#predictionBar").removeClass("hidden");
+    });
 }
 
 function is_used(hero_id) {
     return Object.values(draft).some(pool => pool.includes(hero_id));
 }
 
-function add_to_pool(pool, hero_id, max) {
-    if (!is_used(hero_id) && pool.length < max) {
+function add_hero(hero_id) {
+    const pool = draft[target];
+    if (!is_used(hero_id) && pool.length < LIMITS[target]) {
         pool.push(hero_id);
+        sync();
     }
 }
 
-function remove_from_pool(pool, hero_id) {
-    let idx = pool.indexOf(hero_id);
-    if (idx > -1) {
-        pool.splice(idx, 1);
+function remove_hero(pool, hero_id) {
+    const index = pool.indexOf(hero_id);
+    if (index > -1) {
+        pool.splice(index, 1);
+        sync();
     }
 }
 
-function refresh_images() {
-    $(".hero-pool").each(function () {
-        $(this).attr("src", "/static/img/placeholder.png")
-        $(this).css("height", "")
-        $(this).data("heroid", -1);
+// Redraw the slots, fade the heroes already used, refresh the win prediction.
+function sync() {
+    for (const [name, pool] of Object.entries(draft)) {
+        $(`.slot[data-pool="${name}"]`).each(function (i) {
+            const hero_id = pool[i];
+            const slot = $(this);
 
-    })
-}
+            if (hero_id === undefined) {
+                slot.empty().removeClass("filled").removeData("heroid").removeAttr("title");
+                return;
+            }
 
-function update_images(faction, pool) {
-    let imgs = $(`.hero-pool-${faction}`)
-
-    for (const [i, hero_id] of pool.entries()) {
-        $(imgs[i]).attr("src", `/static/img/avatar-sb/${hero_id.toString()}.png`)
-        $(imgs[i]).css("height", "60px")
-        $(imgs[i]).data("heroid", hero_id)
-
+            const hero_name = $(`.hero[data-heroid="${hero_id}"]`).attr("title");
+            slot.html(`<img src="/static/img/avatar-sb/${hero_id}.png" alt="">`)
+                .addClass("filled")
+                .data("heroid", hero_id)
+                .attr("title", hero_name + " (click to remove)");
+        });
     }
 
-}
-
-function sync_images() {
-    refresh_images()
-    update_images("radiant", draft.radiant)
-    update_images("dire", draft.dire)
-    update_images("ban-radiant", draft.radiant_bans)
-    update_images("ban-dire", draft.dire_bans)
-}
-
-function setHeight(jq_in) {
-    jq_in.each(function (index, elem) {
-        // works with pure javascript
-        elem.style.height = elem.scrollHeight + 'px';
+    $(".hero").each(function () {
+        $(this).toggleClass("used", is_used($(this).data("heroid")));
     });
+
+    predict();
 }

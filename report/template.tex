@@ -184,6 +184,17 @@ What we read from it:
 
 To be honest, 54\% can look low. But a draft only explains a small part of a ranked game: the matchmaking already balances the teams, and player skill weighs more. That is the expected range for a model that only sees the heroes. For draft help, what matters is the order of the weights and the deltas per pick, not the global number.
 
+\section{Web Page}
+The page is kept simple on purpose: one screen, no CSS framework, and nothing loaded from the internet (only the Oracle calls the LLM).
+\begin{itemize}
+    \item Draft: one line per team, with 5 picks and 7 bans. Clicking a filled slot clears it.
+    \item Choosing heroes: four buttons set where the next hero goes (Radiant pick, Dire pick, Radiant ban, Dire ban). Then click a hero, or type its name in the search bar and press Enter.
+    \item The search bar filters the 122 heroes of the roster as you type, and knows the names players use: "Windranger" finds the roster's Windrunner, "Clockwerk" finds Rattletrap.
+    \item Heroes are sorted by name; heroes already picked or banned are greyed out.
+    \item Win prediction: a Radiant/Dire bar under the draft, from the logistic regression, updated after every pick.
+    \item Oracle panel: a question box, the four example questions of the assignment as one-click buttons, and the answers as cards, newest first.
+\end{itemize}
+
 \section{Question Agent}
 The question agent (the "Oracle") is the chat box of the web page. The club types a question, the agent answers in plain text.
 
@@ -195,7 +206,8 @@ The question agent (the "Oracle") is the chat box of the web page. The club type
     \item Each tool is a plain Python function with \texttt{@tool}; its docstring and type hints become the schema the model sees. The statistics live in a separate module, so the tools stay a few lines each.
     \item The draft is given to the tools with \texttt{ToolContext[Draft]} (\texttt{context=[draft]}): the model never has to copy the picks into its tool calls, it only chooses the side.
     \item A tool that gets a bad argument (unknown hero, unknown side) raises a \texttt{ValueError} with a hint ("call list\_heroes"); the loop sends the error back and the model fixes its call.
-    \item The answer is shown in the page. The API also returns the list of tool calls, useful for debugging.
+    \item Answers stay short: the prompt allows at most 3 sentences or 5 bullet points, with no introduction.
+    \item The answer is shown in the page as a card. The API also returns the list of tool calls, useful for debugging.
 \end{itemize}
 
 \subsubsection*{Answering from the data, not from the LLM}
@@ -334,6 +346,7 @@ All numbers come from the 2,163,221 included matches (\texttt{code/scripts/resea
 \begin{itemize}
     \item See Section~\ref{sec:club}.
     \item In the draft: ask the Oracle "what should I pick now?" with the draft on screen, or "I have last pick". It suggests heroes that fit the allies, beat the enemies and suit the side.
+    \item While drafting: enter the picks as they happen (search bar and Enter is fast enough for a live draft) and watch the win bar move after each pick.
     \item Before the draft: look up synergies and counters of the club's favourite heroes, and their side (never Spectre on Radiant).
     \item After a game: check the drafted heroes with \texttt{hero\_stats} and the win probability of the final draft.
 \end{itemize}

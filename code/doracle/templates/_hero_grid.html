@@ -1,0 +1,13 @@
+{# Searchable hero grid, shared by the Draft and Explore pages. #}
+<input id="heroSearch" class="search" type="search" placeholder="Search a hero..." autocomplete="off" autofocus>
+
+<div class="hero-grid">
+    {% for hero in heroes %}
+    <button class="hero" type="button" title="{{ hero['name'] }}"
+        data-heroid="{{ hero['id'] }}" data-search="{{ hero['search'] }}">
+        <img src="{{ url_for('static', filename='img/avatar-sb/' ~ hero['id'] ~ '.png') }}" alt="" width="59" height="33">
+        <span>{{ hero['name'] }}</span>
+    </button>
+    {% endfor %}
+</div>
+<p id="noMatch" class="hint hidden">No hero matches.</p>
