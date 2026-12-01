@@ -11,7 +11,6 @@
 \usepackage{amsfonts}       % blackboard math symbols
 \usepackage{nicefrac}       % compact symbols for 1/2, etc.
 \usepackage{microtype}      % microtypography
-\usepackage{lipsum}
 
 \title{Dota2 Prediction}
 
@@ -31,40 +30,42 @@
 \maketitle
 
 \begin{abstract}
-An abstract is a short summary of a longer work. The abstract concisely reports the aims and outcomes of your research so that readers know exactly what the paper is about. Should be short and written last!
+Dota Oracle web page is built on 2.16 million ranked Dota 2 matches from 2020. A hand-written logistic regression predicts the winner of a draft. A DeepSeek agent answers the club's questions through nine tools that read our match statistics, never from its own knowledge.
 \end{abstract}
 
-
-% keywords can be removed
-\keywords{First keyword \and Second keyword \and More}
-
-
 \section{Introduction}
-Our client is Molde Dotaklubb, an esport club that plays Dota 2 and wants to get better at drafting. We built them a web page where you pick and ban heroes for both teams, and it gives two things: a win prediction for the current draft, from a model trained on real matches, and a question agent. You type something like "what should I draft now" and the agent answers from our match statistics, not from its own knowledge. The statistics come from 2.3 million ranked matches played in September and October 2020.
-
-The main challenges:
 \begin{itemize}
-    \item The data is from 2020, so it does not match modern Dota 2. The agent must answer from our stats and never from LLM knowledge.
-    \item Some matches are abandoned (a 4 versus 5). We drop them so the prediction reflects the draft, not a missing player.
-    \item We keep the solution simple: a logistic regression, trained from scratch.
+    \item Client: Molde Dotaklubb, a Dota 2 club that wants to draft better.
+    \item Deliverable: a web page to enter a draft (picks and bans of both teams), with a live win prediction and with a chat to answer questions live. 
+    \item Data: 2.3 million ranked matches, September and October 2020.
+    \item Challenges:
+    \begin{itemize}
+        \item The data is from 2020: the agent must answer from our stats, never from LLM knowledge.
+        \item Abandoned matches (4 versus 5) say nothing about the draft: we drop them.
+        \item Keep it simple: one logistic regression, trained from scratch.
+    \end{itemize}
 \end{itemize}
 
 \section{Method}
-This section will cover how what machine learning algorithm you have used and the data flow/preprocessing.
-Start with an overview, e.g., what ML algorithm forms the basis for your project (logistic regression, random forest, ... ). And why you selected this particular algorithm? What are the pros and cons?
-
-\subsection{Data}
-The training data is a big archive of ranked Dota 2 matches. This part explains where it comes from, what we kept, what we dropped, and what files we built from it.
-
-\subsubsection*{Source}
 \begin{itemize}
-    \item 2,338,043 ranked matches, played between September and October 2020. Every match we sampled had lobby type 7.
-    \item One JSON file per match, all packed in a single 7.6 GB zip (about 29 GB uncompressed).
-    \item Each file uses the Steam Web API \texttt{GetMatchDetails} format, with everything under one root key \texttt{result}.
+    \item Three parts, all built on the same data:
+    \begin{itemize}
+        \item Data pipeline: one pass over the archive builds the training set and the match statistics.
+        \item Model: a logistic regression that predicts the winner of a draft.
+        \item Question agent: an LLM that answers from the statistics through tools (Section~\ref{sec:agent}).
+    \end{itemize}
+    \item Why logistic regression: binary outcome (does Radiant win), on the class list, one readable weight per hero, tiny and fast.
+    \item Limit: one weight per hero, so it cannot see pairs (synergy, counters) or a hero that depends on its side. A 2-layer MLP could learn pairs but would lose the readable weights. The agent's pair and side statistics cover this.
 \end{itemize}
 
+\subsection{Data}
 \subsubsection*{Filtering}
-We only keep a match if ten human players played it to the end and the draft is valid. Table~\ref{tab:exclusions} shows what these checks did to the full archive.
+\begin{itemize}
+    \item A match is kept if ten human players played it to the end and the draft is valid (Table~\ref{tab:exclusions}).
+    \item Abandons are dropped: often a 4 versus 5, so the outcome reflects the missing player, not the draft.
+    \item Kept on purpose: all game modes (All Pick 88.5\%, Random Draft 11.5\%, 88 Captain's Mode matches) and all durations.
+    \item No league games in the archive. Ranked only, so no filter on the lobby.
+\end{itemize}
 
 \begin{table}[h]
 \centering
@@ -83,80 +84,35 @@ Excluded, match id mismatch & 0 \\
 \label{tab:exclusions}
 \end{table}
 
-Why we drop abandons:
-\begin{itemize}
-    \item An abandoned game is often a 4 versus 5.
-    \item The outcome then says more about the missing player than about the draft.
-    \item Keeping those matches would just pollute the training label.
-\end{itemize}
-
-Things we decided to keep:
-\begin{itemize}
-    \item All game modes: All Pick (88.5\%), Random Draft (11.5\%), and 88 Captain's Mode matches.
-    \item All game durations.
-    \item League games, if we had found any (there were none in this archive).
-    \item The archive is ranked only (every match we sampled had lobby type 7), so the pipeline does not filter on the lobby.
-\end{itemize}
-
 \subsubsection*{Processing and outputs}
-One script builds everything (\texttt{code/scripts/build\_dataset.py}). It streams over the archive entries with the Python standard library \texttt{zipfile} module, in a single pass. We never extract the archive to disk.
-
-The outputs:
 \begin{itemize}
-    \item \texttt{matches.csv}: one row per included match, with 11 integers (\texttt{radiant\_1} to \texttt{radiant\_5}, \texttt{dire\_1} to \texttt{dire\_5}, \texttt{radiant\_win}). This is the model training set.
-    \item \texttt{hero\_stats.json}: per-hero pick and win stats, hero pairs (synergy and counter), and first picks. The question agent tools read this file.
-    \item \texttt{exclusion\_report.json}: the counts from Table~\ref{tab:exclusions}, which answers report question 1.
+    \item One script, \texttt{code/scripts/build\_dataset.py}: streams the zip entries with Python's \texttt{zipfile}, in a single pass, never extracted to disk.
+    \item \texttt{matches.csv}: one row per included match, 11 integers (\texttt{radiant\_1} to \texttt{radiant\_5}, \texttt{dire\_1} to \texttt{dire\_5}, \texttt{radiant\_win}). The model training set.
+    \item \texttt{hero\_stats.json}: counts per hero, per hero pair (allies and enemies) and per first pick. Read by the agent tools.
+    \item \texttt{exclusion\_report.json}
+    \item Sanity checks, all passed: hero picks $= 10\times$ the included matches, hero wins $= 5\times$, synergy pairs $= 20\times$, counter pairs $= 50\times$.
 \end{itemize}
-
-We also ran sanity checks on the result (all passed):
-\begin{itemize}
-    \item Hero picks add up to $10 \times$ the number of included matches.
-    \item Hero wins add up to $5 \times$ the number of included matches.
-    \item Synergy pairs count $20 \times$ the included matches.
-    \item Counter pairs count $50 \times$ the included matches.
-\end{itemize}
-
-Small thing we noticed: Radiant won 50.9\% of the included matches, so the Radiant side has a small but real advantage.
-
 
 \subsection{Model}
-This part covers the model itself: the features it sees, how we trained it, and the small tricks that keep it simple.
 
 \subsubsection*{Features}
 \begin{itemize}
-    \item Each draft becomes a vector of 137 slots, one per hero id in the roster.
-    \item Only 119 slots are ever used: the data covers 119 heroes and the highest id seen is 129. The unused slots stay at 0, so their weights stay at 0.
-    \item A slot holds $+1$ if the hero plays for Radiant, $-1$ for Dire, and $0$ if the hero is not in the match.
-    \item No feature engineering beyond that. No synergy pairs, no counters: the model only sees who plays, and on which side.
+    \item One vector of 137 slots per draft, one per hero id in the roster: $+1$ if the hero plays Radiant, $-1$ Dire, $0$ absent.
+    \item Only 119 slots used (119 heroes in the data, highest id 129). Unused slots stay at 0, so their weights stay at 0.
+    \item No synergy or counter features: the model only sees who plays, and on which side.
 \end{itemize}
 
 \subsubsection*{Training}
-We use logistic regression, written by hand in numpy.
 \begin{itemize}
-    \item The outcome is a yes/no (does Radiant win), which is exactly what logistic regression models.
-    \item The algorithm is on the class list.
-    \item Each weight reads as a hero strength, which is what the club actually wants to see.
+    \item Logistic regression, written by hand in numpy (\texttt{code/training/train.py}).
+    \item Optimizes the average log-loss with mini-batch gradient descent. Weights start at 0; the training set is reshuffled each epoch.
+    \item Hyperparameters: learning rate 0.05, 5 epochs, batch size 1024, seed 42.
+    \item Split 80/10/10: 1,730,576 train, 216,322 val, 216,323 test. The test set is evaluated once, at the end.
+    \item Output: 137 weights + 1 bias in JSON (3.4 KB, \texttt{code/doracle/data/model\_weights.json}). The app predicts in pure Python: one sum and a sigmoid, no numpy.
+    \item Reading: positive weight = stronger than the average hero. Bias = small Radiant advantage (an even draft gives 50.7\%).
 \end{itemize}
-
-We optimize the average log-loss (how surprised the model is by the real outcome), with mini-batch gradient descent. The weights start at zero and the training set is reshuffled at each epoch.
-
-The hyperparameters:
-\begin{itemize}
-    \item Seed: 42.
-    \item Learning rate: 0.05.
-    \item Epochs: 5.
-    \item Batch size: 1024.
-    \item Split 80/10/10: 1,730,576 train, 216,322 val, 216,323 test.
-    \item The test set is evaluated once, at the very end.
-\end{itemize}
-
-\subsubsection*{Keeping it simple}
-One thing we did out of the ordinary: the final weights are saved as JSON (137 weights plus one bias, 3.4 KB) in \texttt{code/doracle/data/model\_weights.json}, so the web app predicts in pure Python, one sum plus a sigmoid, without numpy. The training script is \texttt{code/training/train.py}.
-
-Each weight reads as the strength of a hero compared to the average hero (positive = above average), and the bias as a small Radiant advantage: a balanced draft gets 50.7\%.
 
 \subsection{Results}
-Table~\ref{tab:results} shows how the model performs on the three splits. The baseline is the naive predictor that always picks Radiant. Confident looks at the top 10\% of drafts where the model is most sure of itself.
 
 \begin{table}[h]
 \centering
@@ -169,54 +125,51 @@ Val & 54.1\% & 50.8\% & 57.1\% & 0.6895 \\
 Test & 54.2\% & 51.0\% & 57.0\% & 0.6894 \\
 \bottomrule
 \end{tabular}
-\caption{Model performance on the train, val and test sets.}
+\caption{Model performance. Baseline: always predict Radiant. Confident: the 10\% of drafts where the model is most sure.}
 \label{tab:results}
 \end{table}
 
-What we read from it:
 \begin{itemize}
-    \item +3.2 points over the baseline on the test set.
-    \item Train, val and test are nearly identical: no overfitting. Expected, with only 120 learned values (119 hero weights and a bias) for 1.7 million matches.
-    \item The log-loss starts at 0.693 (a model that knows nothing, $p = 0.5$ everywhere) and ends at 0.689. The gain in probabilities is modest; accuracy is the number that talks.
-    \item When the model is confident (top 10\% of drafts), it is right 57\% of the time. Its confidence means something.
-    \item Speed and memory: training runs in seconds on 1.7 million matches, a prediction in the app is one sum plus a sigmoid in pure Python, and the whole model fits in 3.4 KB of JSON.
+    \item Test: +3.2 points over the baseline, 57\% on confident drafts.
+    \item Train, val and test nearly identical: no overfitting (120 learned values, 119 hero weights and a bias, for 1.7 million matches).
+    \item Log-loss: 0.693 for a model that knows nothing ($p = 0.5$), 0.689 for ours. Modest gain in probabilities.
+    \item Training takes seconds; a prediction is one sum and a sigmoid; the model is 3.4 KB.
+    \item 54\% is the expected range for a model that only sees heroes: matchmaking balances the teams, and player skill weighs more. For draft help, the order of the weights matters more than the global accuracy.
 \end{itemize}
 
-To be honest, 54\% can look low. But a draft only explains a small part of a ranked game: the matchmaking already balances the teams, and player skill weighs more. That is the expected range for a model that only sees the heroes. For draft help, what matters is the order of the weights and the deltas per pick, not the global number.
-
 \section{Web Page}
-The page is kept simple on purpose: one screen, no CSS framework, and nothing loaded from the internet (only the Oracle calls the LLM).
 \begin{itemize}
-    \item Draft: one line per team, with 5 picks and 7 bans. Clicking a filled slot clears it.
-    \item Choosing heroes: four buttons set where the next hero goes (Radiant pick, Dire pick, Radiant ban, Dire ban). Then click a hero, or type its name in the search bar and press Enter.
-    \item The search bar filters the 122 heroes of the roster as you type, and knows the names players use: "Windranger" finds the roster's Windrunner, "Clockwerk" finds Rattletrap.
-    \item Heroes are sorted by name; heroes already picked or banned are greyed out.
-    \item Win prediction: a Radiant/Dire bar under the draft, from the logistic regression, updated after every pick.
-    \item Oracle panel: a question box, the four example questions of the assignment as one-click buttons, and the answers as cards, newest first.
+    \item One screen, one CSS file, nothing loaded from the internet (only the Oracle calls the LLM).
+    \item Draft: one line per team, 5 picks and 7 bans. Click a filled slot to clear it.
+    \item Four buttons set where the next hero goes (Radiant pick, Dire pick, Radiant ban, Dire ban). Then click a hero, or type its name and press Enter.
+    \item Search bar: filters the 122 roster heroes as you type, knows the names players use ("Windranger" finds Windrunner, "Clockwerk" finds Rattletrap).
+    \item Heroes sorted by name; picked and banned heroes greyed out.
+    \item Win bar under the draft: model prediction, updated after every pick.
+    \item Oracle panel: question box, the four example questions of the assignment as one-click buttons, answers as cards.
+    \item Dawnbreaker, Hoodwink and Marci came out after 2020: no games in the data, and \texttt{hero\_stats} reports it to the agent.
 \end{itemize}
 
 \section{Question Agent}
-The question agent (the "Oracle") is the chat box of the web page. The club types a question, the agent answers in plain text.
+\label{sec:agent}
 
 \subsubsection*{How it works}
 \begin{itemize}
-    \item The page sends the question and the current draft (picks and bans of both teams) to \texttt{POST /api/ask}.
-    \item The Flask app renders two prompts: a system prompt with the rules and the tool list, and a user prompt with the question plus the draft as hero names.
-    \item A DeepSeek model runs a tool-calling loop (\texttt{llm-interaction} library, as in class): it calls tools, reads their results, and ends with \texttt{submit\_answer}. At most 20 tool calls, 60 seconds.
-    \item Each tool is a plain Python function with \texttt{@tool}; its docstring and type hints become the schema the model sees. The statistics live in a separate module, so the tools stay a few lines each.
-    \item The draft is given to the tools with \texttt{ToolContext[Draft]} (\texttt{context=[draft]}): the model never has to copy the picks into its tool calls, it only chooses the side.
-    \item A tool that gets a bad argument (unknown hero, unknown side) raises a \texttt{ValueError} with a hint ("call list\_heroes"); the loop sends the error back and the model fixes its call.
-    \item Answers stay short: the prompt allows at most 3 sentences or 5 bullet points, with no introduction.
-    \item The answer is shown in the page as a card. The API also returns the list of tool calls, useful for debugging.
+    \item The page sends the question and the current draft to \texttt{POST /api/ask}.
+    \item Flask renders a system prompt (rules, tool list) and a user prompt (question + draft as hero names).
+    \item DeepSeek runs a tool-calling loop (\texttt{llm-interaction}, as in class) and ends with \texttt{submit\_answer}. Limits: 20 tool calls, 60 seconds.
+    \item Tools are plain Python functions with \texttt{@tool}: docstring and type hints become the schema the model sees. The computations live in \texttt{stats.py}, so each tool is a few lines.
+    \item The draft is injected with \texttt{ToolContext[Draft]} (\texttt{context=[draft]}): the model only chooses the side, it never copies the picks.
+    \item Bad argument (unknown hero or side): the tool raises a \texttt{ValueError} with a hint ("call list\_heroes"); the loop sends it back and the model fixes its call.
+    \item Answers: at most 3 sentences or 5 bullet points, shown as a card. The API also returns the tool calls, for debugging.
 \end{itemize}
 
 \subsubsection*{Answering from the data, not from the LLM}
-The data is from 2020, so what the LLM knows about modern Dota 2 is wrong here. We force it to use the data:
 \begin{itemize}
-    \item The system prompt says that every statistic and every recommendation must come from a tool result, and forbids justifying a pick with roles or mechanics from its own knowledge.
-    \item The tools only read \texttt{hero\_stats.json} (built from the archive) and the trained model weights. Nothing else is available to the agent.
-    \item Every tool returns hero names, never ids, and rounded numbers (0.523), so the LLM can quote them directly.
-    \item The hero roster uses old internal names (Windrunner, Obsidian Destroyer, Treant, ...). \texttt{resolve\_hero} maps the names players write to the roster.
+    \item The data is from 2020: LLM knowledge of modern Dota 2 does not apply.
+    \item System prompt: every statistic and recommendation must come from a tool result; no justification from roles or mechanics.
+    \item The tools only read \texttt{hero\_stats.json} and the model weights.
+    \item Tools return hero names (never ids) and rounded numbers (0.523), so the LLM quotes them directly.
+    \item Old roster names (Windrunner, Obsidian Destroyer, Treant): \texttt{resolve\_hero} maps the names players write to them.
 \end{itemize}
 
 \subsubsection*{Tools exposed to the LLM}
@@ -242,26 +195,26 @@ Tool & What it returns & Used for \\
 \label{tab:tools}
 \end{table}
 
-\subsubsection*{Definitions used by the tools}
-All computations are in \texttt{code/doracle/stats.py}.
+\subsubsection*{Definitions used by the tools (\texttt{code/doracle/stats.py})}
 \begin{itemize}
-    \item \textbf{Win rate}: wins / games of the hero. \textbf{Pick rate}: share of matches the hero is in.
-    \item \textbf{Synergy} of two allies: their win rate together minus what their own win rates predict, $0.5 + (w_a - 0.5) + (w_b - 0.5)$. Positive = better together than expected. A raw pair win rate would just rank two strong heroes first.
-    \item \textbf{Advantage} of hero $a$ against enemy $b$: $a$'s win rate against $b$ minus $0.5 + w_a - w_b$. Negative = $b$ counters $a$.
-    \item Both are averaged over all pairs to about 0 (checked), so they measure the pair, not the heroes.
-    \item Pairs seen in fewer than 1,000 games are ignored (win rate noise around $\pm$1.6 points at that size).
-    \item \textbf{Impact}: the change in model win probability when the hero joins an even draft, $\sigma(b + w_h) - \sigma(b)$, from the logistic regression weights.
-    \item \textbf{Pick score} (\texttt{suggest\_picks}): model win probability with the hero added, plus its synergy with each ally, plus its advantage against each enemy, plus its side bonus (win rate on the team's side minus overall win rate). The model knows how strong each hero is alone; the pair and side stats add what it does not see.
-    \item For "what to draft now", the agent uses the draft from the page. If the user does not say their side, it assumes the side with fewer picks and says so. For last pick, all enemies are known, so the counter terms matter most.
+    \item \textbf{Win rate} = wins / games. \textbf{Pick rate} = share of matches the hero is in.
+    \item \textbf{Synergy} of allies $a$ and $b$ = their win rate together $-\ (0.5 + (w_a - 0.5) + (w_b - 0.5))$. Positive = better together than expected. A raw pair win rate would just rank two strong heroes first.
+    \item \textbf{Advantage} of $a$ against enemy $b$ = $a$'s win rate against $b$ $-\ (0.5 + w_a - w_b)$. Negative = $b$ counters $a$.
+    \item Both average to about 0 over all pairs (checked): they measure the pair, not the heroes.
+    \item Pairs under 1,000 games are ignored (win rate noise about $\pm$1.6 points at that size).
+    \item \textbf{Impact} = $\sigma(b + w_h) - \sigma(b)$: change in model win probability when the hero joins an even draft.
+    \item \textbf{Pick score} (\texttt{suggest\_picks}) = model win probability with the hero added + synergy with each ally + advantage against each enemy + side bonus (win rate on the team's side $-$ overall win rate).
+    \item Side not given: the agent assumes the side with fewer picks and says so. At last pick all enemies are known, so the counter terms matter most.
+    \item Speed: the statistics are pre-counted, so every tool call takes under 2 ms; the LLM is the slow part.
 \end{itemize}
 
 \section{Research Questions}
-All numbers come from the 2,163,221 included matches (\texttt{code/scripts/research\_questions.py} prints them). Pair questions use pairs with at least 1,000 games.
+All numbers come from the 2,163,221 included matches (printed by \texttt{code/scripts/research\_questions.py}). Pair questions use pairs with at least 1,000 games.
 
 \subsection*{1. What games did we exclude/include?}
 \begin{itemize}
-    \item See the Data section and Table~\ref{tab:exclusions}: 2,163,221 of 2,338,043 matches kept.
-    \item Excluded: 174,810 matches with a leaver (a 4 versus 5 says nothing about the draft), 8 without 10 human players, 4 with an invalid draft.
+    \item 2,163,221 of 2,338,043 matches kept.
+    \item Excluded: 174,810 with a leaver (a 4 versus 5 says nothing about the draft), 8 without 10 human players, 4 with an invalid draft.
     \item Kept: every game mode, every duration. The archive is ranked only.
 \end{itemize}
 
@@ -275,92 +228,98 @@ All numbers come from the 2,163,221 included matches (\texttt{code/scripts/resea
 \subsection*{3. What hero has the highest win rate?}
 \begin{itemize}
     \item \textbf{Broodmother}: 54.7\% over 56,147 games.
-    \item Close behind: Drow Ranger 54.5\% (290,354 games, much more played), Underlord 53.9\%, Clinkz 53.6\%, Bloodseeker 53.2\%.
+    \item Then Drow Ranger 54.5\% (290,354 games), Underlord 53.9\%, Clinkz 53.6\%, Bloodseeker 53.2\%.
     \item Lowest: Doom 47.0\%, Grimstroke 47.3\%, Gyrocopter 47.4\%.
-    \item With 50,000+ games per hero, the error on a win rate is under $\pm$0.5 points, so the ranking is solid.
+    \item 50,000+ games per hero: error under $\pm$0.5 points.
 \end{itemize}
 
 \subsection*{4. Is there an advantage to playing Dire or Radiant?}
 \begin{itemize}
-    \item \textbf{Radiant}: it wins 50.9\% of matches (95\% interval $\pm$0.1 points). Small, but real.
-    \item The side matters much more for some heroes. Many carries win 7 to 10 points more on Radiant: Phantom Lancer (53.0\% vs 43.3\%), Troll Warlord, Ursa, Luna.
-    \item \textbf{Spectre is an extreme case}: 14.3\% on Radiant, 85.2\% on Dire, over 332,647 games. Overall it is at 50.0\%, so it hides in every global ranking.
-    \item Our model gives each hero one weight whatever the side, so it cannot see this (Spectre's impact is about 0). The \texttt{suggest\_picks} tool adds a side bonus for that reason: on Dire, Spectre is its first suggestion.
+    \item \textbf{Radiant}: 50.9\% of matches won (95\% interval $\pm$0.1 points).
+    \item Some heroes win 7 to 10 points more on Radiant: Phantom Lancer (53.0\% vs 43.3\%), Troll Warlord, Ursa, Luna.
+    \item \textbf{Spectre}: 14.3\% on Radiant, 85.2\% on Dire, over 332,647 games. 50.0\% overall, so it hides in every global ranking.
+    \item The model has one weight per hero whatever the side, so it cannot see this (Spectre's impact is about 0). \texttt{suggest\_picks} adds a side bonus: on Dire, Spectre is its first suggestion.
 \end{itemize}
 
 \subsection*{5. What hero has the highest impact on the game?}
 \begin{itemize}
-    \item Our definition: impact = how much the hero changes the model's win probability when it joins an even draft (from the logistic regression weight).
+    \item Definition: impact = change in the model's win probability when the hero joins an even draft (from its logistic regression weight).
     \item \textbf{Broodmother}: +4.4 points per game. Then Drow Ranger and Underlord (+3.7), Clinkz (+3.3), Bloodseeker (+3.2).
     \item Most negative: Ursa ($-2.6$), Doom and Grimstroke ($-2.5$).
-    \item If impact also counts how often the hero is played (impact $\times$ pick rate), \textbf{Drow Ranger} wins: +3.7 points in 13.4\% of all matches, against 2.6\% for Broodmother.
+    \item Weighted by how often the hero is played (impact $\times$ pick rate): \textbf{Drow Ranger}, +3.7 points in 13.4\% of matches (Broodmother: 2.6\%).
 \end{itemize}
 
 \subsection*{6. What hero has the longest games?}
 \begin{itemize}
-    \item \textbf{Tinker}: 33.5 minutes on average (all games average 32.3).
-    \item Then Zeus (33.2), Spectre (33.1), Ancient Apparition (33.0), Sniper (32.9): late game and long range heroes.
+    \item \textbf{Tinker}: 33.5 minutes on average (all games: 32.3).
+    \item Then Zeus (33.2), Spectre (33.1), Ancient Apparition (33.0), Sniper (32.9).
 \end{itemize}
 
 \subsection*{7. What hero has the shortest games?}
 \begin{itemize}
     \item \textbf{Broodmother}: 29.1 minutes on average.
-    \item Then Meepo (30.0), Lycan (30.3), Chen (30.4), Huskar (30.5): early pressure heroes that end games, or lose them, fast.
+    \item Then Meepo (30.0), Lycan (30.3), Chen (30.4), Huskar (30.5).
 \end{itemize}
 
 \subsection*{8. What pair of heroes are the best together?}
 \begin{itemize}
-    \item \textbf{Gyrocopter + Alchemist}: 69.9\% win rate over 1,151 games, 21.7 points above what the two heroes predict. Best both by win rate and by synergy.
+    \item \textbf{Gyrocopter + Alchemist}: 69.9\% over 1,151 games, synergy +21.7 points. Best both by win rate and by synergy.
     \item Next by synergy: Gyrocopter + Io (+17.4, 4,973 games), Drow Ranger + Medusa (+15.6), Bane + Techies (+15.3), Tinker + Bounty Hunter (+15.1).
     \item Best with a big sample: Drow Ranger + Vengeful Spirit, 66.8\% over 34,333 games (+10.5).
     \item Worst together: Tinker + Arc Warden ($-23.5$, 28.0\%), Meepo + Magnus, Juggernaut + Lifestealer.
-    \item Synergy varies much more than counters (spread $\pm$4.4 points vs $\pm$1.6): who you pick with matters more than who you pick against.
+    \item Synergy varies more than counters (standard deviation 4.4 points against 1.6): allies matter more than enemies.
 \end{itemize}
 
 \subsection*{9. What hero is hardest countered by another hero?}
 \begin{itemize}
-    \item \textbf{Vengeful Spirit, countered by Rubick}: Vengeful Spirit wins only 35.0\% of 13,733 games against Rubick, 17.6 points below expectation. Lowest both in advantage and in raw win rate.
-    \item Next: Clinkz by Meepo, Huskar by Ancient Apparition (both about $-10.8$), Magnus by Faceless Void ($-10.3$ over 29,197 games), Broodmother by Kunkka ($-10.0$).
+    \item \textbf{Vengeful Spirit, countered by Rubick}: 35.0\% over 13,733 games, 17.6 points below expectation. Lowest both in advantage and in raw win rate.
+    \item Next: Clinkz by Meepo, Huskar by Ancient Apparition (both about $-10.8$), Magnus by Faceless Void ($-10.3$, 29,197 games), Broodmother by Kunkka ($-10.0$).
 \end{itemize}
 
 \subsection*{10. What hero is the best if it is not countered by its top 5 counters?}
 \begin{itemize}
-    \item Method: take the hero's 5 hardest counters (Question 9 definition), remove the games against them, and recompute its win rate.
+    \item Method: take the hero's 5 hardest counters, remove the games against them, recompute the win rate.
     \item \textbf{Broodmother}: 56.6\% without Kunkka, Earthshaker, Magnus, Spectre and Monkey King on the other side.
-    \item Very close: Drow Ranger 56.3\% (over 222,741 games, without Rubick, Lycan, Phantom Lancer, Spectre, Broodmother), Underlord 55.7\%.
-    \item Biggest gain from avoiding its counters: Vengeful Spirit, from 51.7\% to 55.3\% (+3.6): it is the "if not countered it will win" hero.
-    \item Limit: we only have pair counts, so a game with two of the counters is removed twice. This is a small approximation; an exact answer needs one pass over \texttt{matches.csv}.
+    \item Then Drow Ranger 56.3\% (222,741 games, without Rubick, Lycan, Phantom Lancer, Spectre, Broodmother), Underlord 55.7\%.
+    \item Biggest gain: Vengeful Spirit, 51.7\% to 55.3\% (+3.6).
+    \item Approximation: we only have pair counts, so a game with two of the counters is removed twice. Exact answer: one pass over \texttt{matches.csv}.
 \end{itemize}
 
 \subsection*{11. Two heroes a team can safely first pick}
 \begin{itemize}
-    \item A first pick is shown to the enemy early, so it is safe if the enemy cannot punish it. Our measure: the hero's win rate against its own 5 hardest counters (the worst case), plus its win rate when picked first.
-    \item \textbf{Bloodseeker}: still 50.4\% against its 5 hardest counters, 53.2\% overall, 53.3\% as a team's first pick (10,610 games).
-    \item \textbf{Treant Protector}: 49.8\% against its 5 hardest counters, 51.6\% as first pick over 70,277 games, the most first-picked of the safe heroes.
-    \item Visage is second on the worst-case measure (49.9\%) but loses as a first pick (49.5\%), so we keep Treant Protector.
-    \item Not safe: Spectre is often first picked (36,906 games) but loses 86\% of its Radiant games. Drow Ranger has the best first-pick win rate (54.4\%) but Rubick counters it ($-7.1$ points over 28,578 games), and Rubick is the fourth most picked first hero.
+    \item Safe = the enemy cannot punish it once it is shown. Measure: win rate against its own 5 hardest counters (worst case), plus win rate when picked first.
+    \item \textbf{Bloodseeker}: 50.4\% against its 5 hardest counters, 53.2\% overall, 53.3\% as a team's first pick (10,610 games).
+    \item \textbf{Treant Protector}: 49.8\% against its 5 hardest counters, 51.6\% as first pick over 70,277 games.
+    \item Visage is second on the worst case (49.9\%) but loses as a first pick (49.5\%).
+    \item Not safe: Spectre, often first picked (36,906 games) but loses 86\% of its Radiant games. Drow Ranger, best first-pick win rate (54.4\%) but countered by Rubick ($-7.1$ points over 28,578 games), the fourth most common first pick.
     \item The data counts each team's first pick, not only the very first pick of the draft.
 \end{itemize}
 
 \subsection*{12. How can Molde Dotaklubb use the web page to improve?}
 \begin{itemize}
-    \item See Section~\ref{sec:club}.
-    \item In the draft: ask the Oracle "what should I pick now?" with the draft on screen, or "I have last pick". It suggests heroes that fit the allies, beat the enemies and suit the side.
-    \item While drafting: enter the picks as they happen (search bar and Enter is fast enough for a live draft) and watch the win bar move after each pick.
-    \item Before the draft: look up synergies and counters of the club's favourite heroes, and their side (never Spectre on Radiant).
-    \item After a game: check the drafted heroes with \texttt{hero\_stats} and the win probability of the final draft.
+    \item During the draft: enter the picks as they happen (search bar and Enter), watch the win bar after each pick, ask "what should I pick now?" or "I have last pick".
+    \item Before the draft: look up synergies, counters and side of the club's favourite heroes (never Spectre on Radiant).
+    \item After a game: enter the final draft, read its win bar, ask the Oracle about the heroes picked.
 \end{itemize}
 
-
-
-\section{How can Molde Dotaklubb use the webpage to improve?}
-\label{sec:club}
-Document brifly how the functional features that are implemented in the web interface can help Molde Dotaklubb.\\
-The majority of this section should be in the presentation.
-
-
 \section{Conclusion and further work}
-Are you satisfied with your work? What could be done to further improve the project?
+\begin{itemize}
+    \item Done:
+    \begin{itemize}
+        \item Pipeline reads 2.3 million matches without extracting the 7.6 GB archive.
+        \item Hand-written model, +3.2 points over the baseline, no overfitting, 3.4 KB.
+        \item Agent answers from the data only and covers the four example questions of the assignment.
+        \item Page simple enough to follow a live draft.
+    \end{itemize}
+    \item Further work:
+    \begin{itemize}
+        \item Side-aware model (one weight per hero and side) to capture heroes like Spectre (14.3\% on Radiant, 85.2\% on Dire).
+        \item Pair features or a 2-layer MLP, so the model itself learns synergy and counters.
+        \item Exact Question 10, with one more pass over \texttt{matches.csv}.
+        \item Separate rare heroes from their players: Broodmother looks strong partly because specialists pick it.
+        \item Recent data: our statistics describe Dota 2 in 2020, not the current patch.
+    \end{itemize}
+\end{itemize}
 
 
 \end{document}
